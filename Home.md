@@ -1,1 +1,7 @@
-Welcome to the docker-registry-frontend wiki!
+* [[Features|Features]]
+ * [[Browse repositories|Features#browse-repositories]]
+ * [[Browse tags|Features#browse-tags]]
+ * [[Tag details|Features#tag-details]]
+ * [[Create tag|Features#create-tag]]
+ * [[Delete tag|Features#delete-tag]]
+ * [[Delete repository|Features#delete-repositories]]
