@@ -1,3 +1,7 @@
+* [[Usage|Usage]]
+ * [[General usage|Usage]]
+ * [[SSL encryption|Usage#ssl-encryption]]
+ * [[Kerberos authentication|Usage#kerberos-authentication]]
 * [[Features|Features]]
  * [[Browse repositories|Features#browse-repositories]]
  * [[Browse tags|Features#browse-tags]]
