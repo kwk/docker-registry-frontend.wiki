@@ -4,14 +4,7 @@ provide the correct names for your <code>upstream</code> statements.
 
 This nginx configuration expects you to have DNS or /etc/hosts entries so that machines & users can access the registry at <code> https://privregistry.domain </code> and the frontendui at <code> https://registryui.domain</code>
 
-The docker run statements provide the hostnames needed for the nginx config via the --link - this also allows you to not need a <code>-p 5000:5000</code> to expose your registry to host network ports. (or likewise, your registry-frontend docker container's Apache port) 
-
-~~~
-docker run  -e ENV -e ENV --name registry_frontend kwk/registry-frontend
-docker run  [all your -e ENV=val to config registry] --name privregistry_registry shastafareye/docker-registry
-docker run -v /some/dir/nginx:/etc/nginx --link registry_frontend:frontend --link privregistry_registry:registry shastafareye/nginx
-```
-Those are basic gists of the docker run lines needed to use the below nginx configurations.
+Below the nginx configurations is a basic shell script to start the registry, redis, registry-frontend, and nginx to proxy both services.
 
 etc/nginx/sites-enabled/registry-frontend.conf
 ```
@@ -123,4 +116,99 @@ proxy_set_header  Authorization  ""; # see https://github.com/dotcloud/docker-re
 proxy_read_timeout               120s;
 reset_timedout_connection 	 on;
 ```
+This is a more complex script to start 
+- redis for registry caching
+- docker-registry
+- docker-registry-frontend
+- nginx proxy configured as above
 
+```
+#!/bin/sh
+
+start () {
+for i in registry_redis registry_registry registry_frontend registry_proxy ; do
+    docker start ${i} 
+done
+}
+
+run () {
+REGDATA=$(pwd)/registry-data
+docker run \
+	 -d \
+	 --restart=always \
+	 --name=registry_redis \
+	 shastafareye/redis \
+ && docker run -d --restart=always \
+	-e LOGLEVEL=debug \
+ 	-e CORS_ORIGINS=[\'*\'] \
+ 	-e STORAGE_PATH=/registry \
+ 	-e SEARCH_BACKEND=sqlalchemy \
+	-e SQLALCHEMY_INDEX_DATABASE=sqlite:////registry-data/docker-registry.db \
+	-e CACHE_REDIS_HOST=redis \
+        -e CACHE_REDIS_PORT=6379 \
+        -e CACHE_REDIS_DB=0 \
+        -e CACHE_LRU_REDIS_HOST=redis \
+        -e CACHE_LRU_REDIS_PORT=6379 \
+        -e CACHE_LRU_REDIS_DB=1 \
+	-e GUNICORN_OPTS='[--preload]' \
+	-e WEB_CONCURRENCY=10 \
+	-e SETTINGS_FLAVOR=s3 \
+    	-e AWS_REGION=us-west-2 \
+    	-e AWS_SECURE=true \
+    	-e AWS_BUCKET=[YOUR_AWS_BUCKET] \
+    	-e STORAGE_PATH=/registry \
+    	-e AWS_KEY=[YOUR_AWS_KEY] \
+    	-e AWS_SECRET=[YOUR_AWS_SECRET] \
+    	-e INDEX_ENDPOINT=https://index.docker.io \
+	-v ${REGDATA}:/registry-data \
+ 	--name registry_registry \
+	--link registry_redis:redis \
+	shastafareye/docker-registry \
+ && docker run --restart=always \
+	 -d  \
+	 -e ENV_DOCKER_REGISTRY_HOST=registry \
+	 -e ENV_DOCKER_REGISTRY_PORT=5000 \
+	 --name=registry_frontend \
+	 --link registry_registry:registry \
+	 konradkleine/docker-registry-frontend \
+ && docker run -d --restart=always \
+         -p 443:443 \
+	 --name=registry_proxy \
+	 --link registry_registry:registry \
+	 --link registry_frontend:frontend \
+         -v /some/dir/nginx:/etc/nginx \
+	 shastafareye/nginx
+}
+
+stop () {
+for r in `docker ps -a |grep registry_ | awk '{print $NF}'` ; do
+  docker stop ${r} 
+done
+}
+
+remove () {
+for r in `docker ps -a|grep registry_ | awk '{print $NF}'` ; do
+  docker rm ${r} 
+done
+}
+
+case ${1} in 
+   start) echo "starting registry..."
+        start
+	;;
+    stop) echo "stopping registry - dont forget to remove if needed"
+	stop
+	;;
+     run) run 
+	;;
+  remove) echo "removing registry containers..."
+	remove
+	;;
+   whack) echo "stopping and removing  registry containers..."
+	stop 
+	remove
+	;;
+       *) echo "Usage: ${0} [start|stop|remove|whack]"
+	;;
+esac
+```
